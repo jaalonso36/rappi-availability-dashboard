@@ -5,14 +5,14 @@ import { num } from "@/lib/format";
 
 export default function HourChart({ data }: { data: { hour: number; avg: number }[] }) {
   return (
-    <div style={{ width: "100%", height: 260 }}>
+    <div style={{ width: "100%", height: 240 }}>
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 8, right: 16, bottom: 8, left: 8 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#8884" />
-          <XAxis dataKey="hour" tickFormatter={(h: number) => `${h}h`} />
-          <YAxis tickFormatter={(v: number) => `${(v / 1e6).toFixed(1)} M`} width={56} />
-          <Tooltip labelFormatter={(h) => `Hora ${h}:00`} formatter={(v) => [num(Number(v)), "Promedio"]} />
-          <Bar dataKey="avg" fill="#FF441F" isAnimationActive={false} />
+        <BarChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--grid)" vertical={false} />
+          <XAxis dataKey="hour" tickFormatter={(h: number) => `${h}h`} tick={{ fontSize: 12 }} />
+          <YAxis tickFormatter={(v: number) => `${(v / 1e6).toFixed(1)} M`} width={52} tick={{ fontSize: 12 }} />
+          <Tooltip labelFormatter={(h) => `Hora ${h}:00`} formatter={(v) => [num(Number(v)), "Promedio"]} cursor={{ fill: "var(--accent-soft)" }} />
+          <Bar dataKey="avg" fill="#FF441F" radius={[3, 3, 0, 0]} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>

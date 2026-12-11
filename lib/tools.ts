@@ -1,7 +1,7 @@
 import { Type } from "@google/genai";
 import type { FunctionDeclaration } from "@google/genai";
 import series from "@/data-processed/series.json";
-import { dayKey, fmtDateTime } from "@/lib/format";
+import { dayKey, fmtDateTime, hourOf } from "@/lib/format";
 
 // Herramientas que el chatbot puede llamar. Calculan sobre los datos reales:
 // el modelo no inventa cifras, solo decide qué herramienta usar y explica el resultado.
@@ -29,6 +29,16 @@ function toEpoch(dia: string, hora: string): number {
   return Date.UTC(y, m - 1, d, hh + 5, mm, ss) / 1000;
 }
 
+// Huecos sin datos que tocan un día, en hora de Colombia
+const hm = (t: number) =>
+  new Date(t * 1000).toLocaleTimeString("es-CO", { timeZone: "America/Bogota", hour12: false, hour: "2-digit", minute: "2-digit" });
+
+function huecosDelDia(dia: string) {
+  return (series.gaps as [number, number][])
+    .filter(([a, b]) => dayKey(a) === dia || dayKey(b) === dia)
+    .map(([a, b]) => `sin datos de ${hm(a)} a ${hm(b)}`);
+}
+
 function dayStats(dia: string) {
   const pts = byDay.get(dia);
   if (!pts) return null;
@@ -46,6 +56,7 @@ function dayStats(dia: string) {
     pico_maximo: max[1],
     momento_del_pico: fmtDateTime(max[0]),
     promedio: Math.round(sum / pts.length),
+    huecos_sin_datos: huecosDelDia(dia),
   };
 }
 
@@ -102,6 +113,27 @@ function resumenPorDia({ desde, hasta }: Record<string, unknown>) {
   return { dias: dias.map((d) => dayStats(d)) };
 }
 
+// Promedio por hora del día (hora de Colombia), para un rango de días o todo el periodo
+function perfilPorHora({ desde, hasta }: Record<string, unknown>) {
+  const a = typeof desde === "string" ? desde : DAYS[0];
+  const b = typeof hasta === "string" ? hasta : DAYS[DAYS.length - 1];
+  for (const d of [a, b]) if (!DAY_RE.test(d)) return { error: "Formato de día inválido, usa YYYY-MM-DD." };
+  const acc = Array.from({ length: 24 }, () => ({ sum: 0, n: 0 }));
+  for (const d of DAYS.filter((x) => x >= a && x <= b)) {
+    for (const [t, v] of byDay.get(d)!) {
+      const h = hourOf(t);
+      acc[h].sum += v;
+      acc[h].n += 1;
+    }
+  }
+  const horas = acc
+    .map((x, h) => ({ hora: `${String(h).padStart(2, "0")}:00`, promedio: x.n ? Math.round(x.sum / x.n) : null }))
+    .filter((x) => x.promedio !== null);
+  if (horas.length === 0) return { error: `Sin datos en ese rango. Días disponibles: ${DAYS.join(", ")}.` };
+  const sorted = [...horas].sort((x, y) => y.promedio! - x.promedio!);
+  return { rango: `${a} a ${b}`, hora_con_mas_tiendas: sorted[0], hora_con_menos_tiendas: sorted[sorted.length - 1], promedio_por_hora: horas };
+}
+
 function compararDias({ dia_a, dia_b }: Record<string, unknown>) {
   const err = badDay(dia_a) ?? badDay(dia_b);
   if (err) return { error: err };
@@ -128,7 +160,7 @@ function caidasBruscas({ dia, limite }: Record<string, unknown>) {
   const caidas: { t: number; antes: number; despues: number; caida: number }[] = [];
   for (const [t, v] of fuente) {
     const antes = byTime.get(t - 300);
-    if (antes !== undefined && antes >= 100000 && antes > v) caidas.push({ t, antes, despues: v, caida: antes - v });
+    if (antes !== undefined && antes >= 100000 && v > 0 && hourOf(t) >= 6 && antes > v) caidas.push({ t, antes, despues: v, caida: antes - v });
   }
   caidas.sort((x, y) => y.caida - x.caida);
   const elegidas: typeof caidas = [];
@@ -137,7 +169,7 @@ function caidasBruscas({ dia, limite }: Record<string, unknown>) {
     if (elegidas.length === top) break;
   }
   return {
-    criterio: "mayor bajada absoluta de tiendas visibles en 5 minutos (solo si antes había 100.000 o más)",
+    criterio: "mayor bajada absoluta de tiendas visibles en 5 minutos (solo si antes había 100.000 o más; se ignora la madrugada, de 00:00 a 05:59, porque ahí está el apagado normal del día y no una caída)",
     nota: "Incluye el descenso normal de la noche; no toda caída es un incidente.",
     caidas: elegidas.map((c) => ({
       momento: fmtDateTime(c.t),
@@ -177,6 +209,15 @@ export const toolDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: "perfil_por_hora",
+    description:
+      "Promedio de tiendas visibles por hora del día (hora de Colombia) y a qué hora hay más y menos. Sin parámetros usa todo el periodo; opcionalmente un rango de días.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: { desde: diaProp("Primer día (opcional)"), hasta: diaProp("Último día (opcional)") },
+    },
+  },
+  {
     name: "comparar_dias",
     description: "Compara dos días: pico, promedio y diferencia porcentual del día B respecto al A.",
     parameters: {
@@ -204,6 +245,7 @@ export function runTool(name: string, args: Record<string, unknown>) {
     case "resumen_general": return resumenGeneral();
     case "valor_en_momento": return valorEnMomento(args);
     case "resumen_por_dia": return resumenPorDia(args);
+    case "perfil_por_hora": return perfilPorHora(args);
     case "comparar_dias": return compararDias(args);
     case "caidas_bruscas": return caidasBruscas(args);
     default: return { error: `Herramienta desconocida: ${name}` };

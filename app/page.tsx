@@ -4,18 +4,24 @@ import { getBuckets, getGaps } from "@/lib/data";
 
 export default function Home() {
   return (
-    <main style={{ padding: 24, maxWidth: 1100, margin: "0 auto", fontFamily: "system-ui" }}>
-      <h1>Disponibilidad de tiendas</h1>
-      <p style={{ opacity: 0.7 }}>Tiendas visibles (synthetic_monitoring_visible_stores) · hora de Colombia</p>
+    <>
+      <header className="header">
+        <h1>Disponibilidad de tiendas</h1>
+        <p>Tiendas visibles (synthetic_monitoring_visible_stores) · 1 a 11 de febrero de 2026 · hora de Colombia</p>
+      </header>
 
-      <Dashboard buckets={getBuckets()} gaps={getGaps()} />
-
-      <Chat />
-
-      <p style={{ fontSize: 13, opacity: 0.7 }}>
-        Cada día cubre aprox. 06:11 a 00:06; las líneas cortadas son horas sin datos (por ejemplo, casi 1 h el 8 de
-        febrero por la tarde), no caídas a cero.
-      </p>
-    </main>
+      <div className="layout">
+        <div>
+          <Dashboard buckets={getBuckets()} gaps={getGaps()} />
+          <p className="footnote" style={{ marginTop: 16 }}>
+            Cada día cubre aprox. 06:11 a 00:06. Las horas sin datos (noches y algunos cortes, como casi 1 h el 8 de
+            febrero por la tarde) no son caídas a cero.
+          </p>
+        </div>
+        <aside className="side">
+          <Chat />
+        </aside>
+      </div>
+    </>
   );
 }

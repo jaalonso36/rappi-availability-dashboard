@@ -1,52 +1,72 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-type Msg = { role: "user" | "model"; text: string };
+type Msg = { role: "user" | "model"; text: string; error?: boolean };
+
+const SUGGESTIONS = [
+  "¿Cuál fue el pico máximo y cuándo ocurrió?",
+  "¿A qué hora hay más tiendas visibles?",
+  "¿Hubo caídas bruscas? ¿Cuándo?",
+  "Compara el sábado 7 con el domingo 8",
+];
 
 export default function Chat() {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const logRef = useRef<HTMLDivElement>(null);
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault();
-    const text = input.trim();
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, loading]);
+
+  async function ask(raw: string) {
+    const text = raw.trim();
     if (!text || loading) return;
     const next: Msg[] = [...messages, { role: "user", text }];
     setMessages(next);
     setInput("");
     setLoading(true);
     try {
+      // Los mensajes de error no se reenvían al modelo
+      const history = next.filter((m) => !m.error).map(({ role, text }) => ({ role, text }));
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: next }),
+        body: JSON.stringify({ messages: history }),
       });
       const data = await res.json();
-      setMessages([...next, { role: "model", text: data.reply ?? data.error ?? "Error inesperado" }]);
+      setMessages([...next, data.reply ? { role: "model", text: data.reply } : { role: "model", text: data.error ?? "Error inesperado", error: true }]);
     } catch {
-      setMessages([...next, { role: "model", text: "No se pudo conectar con el servidor." }]);
+      setMessages([...next, { role: "model", text: "No se pudo conectar con el servidor.", error: true }]);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <section style={{ border: "1px solid #8884", borderRadius: 8, padding: 16, marginTop: 24 }}>
-      <h2 style={{ fontSize: 18, marginTop: 0 }}>Pregúntale a los datos</h2>
-      <div style={{ minHeight: 80, maxHeight: 320, overflowY: "auto", display: "grid", gap: 8 }}>
-        {messages.length === 0 && <p style={{ opacity: 0.6 }}>Ej.: ¿Cuál fue el pico máximo y cuándo ocurrió?</p>}
-        {messages.map((m, i) => (
-          <div key={i} style={{ justifySelf: m.role === "user" ? "end" : "start", maxWidth: "85%", padding: "8px 12px", borderRadius: 8, background: m.role === "user" ? "#FF441F22" : "#8882", whiteSpace: "pre-wrap" }}>
-            {m.text}
+    <section className="card chat">
+      <h2>Pregúntale a los datos</h2>
+      <div className="sub">Asistente con IA (Gemini). Las cifras salen de los datos, no del modelo.</div>
+
+      <div className="chat-log" ref={logRef} aria-live="polite">
+        {messages.length === 0 && (
+          <div className="chips">
+            {SUGGESTIONS.map((s) => (
+              <button key={s} className="chip" onClick={() => ask(s)} disabled={loading}>{s}</button>
+            ))}
           </div>
+        )}
+        {messages.map((m, i) => (
+          <div key={i} className={`msg ${m.role}${m.error ? " err" : ""}`}>{m.text}</div>
         ))}
-        {loading && <div style={{ opacity: 0.6 }}>Pensando…</div>}
+        {loading && <div className="msg model">Pensando…</div>}
       </div>
-      <form onSubmit={send} style={{ display: "flex", gap: 8, marginTop: 12 }}>
-        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Escribe tu pregunta" style={{ flex: 1, padding: 8 }} />
-        <button type="submit" disabled={loading}>Enviar</button>
+
+      <form className="chat-form" onSubmit={(e) => { e.preventDefault(); ask(input); }}>
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Escribe tu pregunta" aria-label="Pregunta" />
+        <button type="submit" className="btn btn-primary" disabled={loading}>Enviar</button>
       </form>
     </section>
   );
